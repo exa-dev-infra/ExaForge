@@ -11,6 +11,11 @@ use uuid::Uuid;
 use crate::{
     modules::{
         agents::{dto::AgentRecord, service::AgentService},
+        mcp::{
+            dto::{McpTokenSummary, McpToolCatalogItem},
+            service::McpService,
+            tools::catalog_items as mcp_catalog_items,
+        },
         pipelines::{
             dto::{JobRecord, PipelineHistoryItem, PipelineRecord},
             service::PipelineService,
@@ -110,6 +115,14 @@ pub struct UsersTemplate {
 }
 
 #[derive(Template)]
+#[template(path = "mcp.html")]
+pub struct McpTemplate {
+    pub tokens: Vec<McpTokenSummary>,
+    pub read_tools: Vec<McpToolCatalogItem>,
+    pub write_tools: Vec<McpToolCatalogItem>,
+}
+
+#[derive(Template)]
 #[template(path = "login.html")]
 pub struct LoginTemplate;
 
@@ -121,6 +134,7 @@ pub struct WebContext {
     pub secret_service: Arc<SecretService>,
     pub user_service: Arc<UserService>,
     pub rbac_service: Arc<RbacService>,
+    pub mcp_service: Arc<McpService>,
 }
 
 pub async fn dashboard_view(
@@ -240,6 +254,21 @@ pub async fn users_view(
     })
 }
 
+pub async fn mcp_access_view(
+    State(ctx): State<WebContext>,
+) -> Result<McpTemplate, AppError> {
+    let tokens = ctx.mcp_service.list_all_tokens().await?;
+    let all_tools = mcp_catalog_items();
+    let read_tools = all_tools.iter().filter(|t| t.scope == "read").cloned().collect();
+    let write_tools = all_tools.iter().filter(|t| t.scope == "write").cloned().collect();
+
+    Ok(McpTemplate {
+        tokens,
+        read_tools,
+        write_tools,
+    })
+}
+
 pub async fn login_view(headers: axum::http::HeaderMap) -> axum::response::Response {
     use axum::response::IntoResponse;
     let token = headers
@@ -320,6 +349,7 @@ pub fn web_router(ctx: WebContext) -> Router {
         .route("/agents", get(agents_view))
         .route("/secrets", get(secrets_view))
         .route("/users", get(users_view))
+        .route("/mcp-access", get(mcp_access_view))
         .layer(axum::middleware::from_fn(web_auth_middleware));
 
     let public = Router::new().route("/login", get(login_view));

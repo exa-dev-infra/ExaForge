@@ -1,5 +1,6 @@
 pub mod agents;
 pub mod auth;
+pub mod mcp;
 pub mod pipelines;
 pub mod projects;
 pub mod rbac;

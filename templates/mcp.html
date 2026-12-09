@@ -1,0 +1,349 @@
+{% extends "base.html" %}
+
+{% block title %}MCP Access - ExaForge{% endblock %}
+
+{% block content %}
+<div class="space-y-8" x-data="{
+    createModal: false,
+    tokenName: '',
+    tokenScope: 'write',
+    expiresInDays: '',
+    errorMessage: '',
+    creating: false,
+    createdToken: '',
+    createdScope: '',
+    copiedToken: false,
+    copiedConfig: false,
+    mcpUrl: window.location.origin + '/mcp',
+    configSnippet() {
+        const tokenPlaceholder = this.createdToken || 'YOUR_EXAFORGE_MCP_TOKEN';
+        return JSON.stringify({
+            mcpServers: {
+                exaforge: {
+                    serverUrl: this.mcpUrl,
+                    headers: {
+                        Authorization: 'Bearer ' + tokenPlaceholder
+                    }
+                }
+            }
+        }, null, 2);
+    },
+    async submitCreate() {
+        this.errorMessage = '';
+        this.creating = true;
+        try {
+            const payload = {
+                name: this.tokenName,
+                scope: this.tokenScope
+            };
+            if (this.expiresInDays) {
+                payload.expires_in_days = parseInt(this.expiresInDays, 10);
+            }
+            const res = await fetch('/api/v1/mcp/tokens', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.message || 'Failed to create token');
+            this.createdToken = data.data.token;
+            this.createdScope = data.data.record.scope;
+        } catch (err) {
+            this.errorMessage = err.message;
+        } finally {
+            this.creating = false;
+        }
+    },
+    async revokeToken(id, name) {
+        if (!confirm(`Revoke MCP token '${name}'? Connected AI clients using this token will lose access immediately.`)) return;
+        try {
+            const res = await fetch('/api/v1/mcp/tokens/' + id, { method: 'DELETE' });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.message || 'Failed to revoke token');
+            window.location.reload();
+        } catch (err) {
+            alert(err.message);
+        }
+    },
+    copyText(text, targetFlag) {
+        navigator.clipboard.writeText(text);
+        this[targetFlag] = true;
+        setTimeout(() => this[targetFlag] = false, 2200);
+    },
+    closeAndReload() {
+        this.createModal = false;
+        if (this.createdToken) {
+            window.location.reload();
+        }
+    }
+}">
+    <!-- Header -->
+    <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-2 border-b border-[#21262d]">
+        <div>
+            <h1 class="text-2xl font-bold text-white tracking-tight">MCP Access</h1>
+            <p class="text-sm text-slate-400 mt-1">Connect AI assistants to monitor pipelines, read build logs, and trigger deployments safely with scoped tokens.</p>
+        </div>
+        <button @click="createModal = true; createdToken = ''; errorMessage = ''; tokenName = ''; tokenScope = 'write'; expiresInDays = '';"
+            class="px-4 py-2 bg-orange-600 hover:bg-orange-700 text-white rounded-lg text-sm font-medium transition shadow-lg shadow-orange-600/20">
+            + Create MCP Token
+        </button>
+    </div>
+
+    <!-- Endpoint & Safety Overview -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div class="lg:col-span-2 bg-[#161b22] border border-[#30363d] rounded-xl p-5 space-y-3">
+            <div class="flex items-center justify-between">
+                <h2 class="text-sm font-semibold text-white">MCP Server Configuration</h2>
+                <button @click="copyText(configSnippet(), 'copiedConfig')"
+                    class="px-2.5 py-1 text-xs rounded-md bg-[#21262d] hover:bg-[#30363d] text-slate-200 border border-[#30363d] transition">
+                    <span x-text="copiedConfig ? 'Copied!' : 'Copy Config'"></span>
+                </button>
+            </div>
+            <p class="text-xs text-slate-400">
+                Endpoint URL: <code class="text-orange-300 bg-[#0d1117] px-2 py-0.5 rounded border border-[#21262d]" x-text="mcpUrl"></code>
+            </p>
+            <pre class="bg-[#0d1117] border border-[#21262d] rounded-lg p-3.5 text-xs font-mono text-slate-300 overflow-x-auto" x-text="configSnippet()"></pre>
+        </div>
+
+        <div class="bg-[#161b22] border border-[#30363d] rounded-xl p-5 space-y-3">
+            <h2 class="text-sm font-semibold text-white">Built-in Safety Guardrails</h2>
+            <ul class="space-y-2.5 text-xs text-slate-400">
+                <li class="flex items-start space-x-2">
+                    <span class="text-emerald-400 mt-0.5">&#10003;</span>
+                    <span>Choose <strong class="text-slate-200">Read-Only</strong> or <strong class="text-slate-200">Read &amp; Write</strong> per token.</span>
+                </li>
+                <li class="flex items-start space-x-2">
+                    <span class="text-emerald-400 mt-0.5">&#10003;</span>
+                    <span>Secret values and credentials are never disclosed to AI clients.</span>
+                </li>
+                <li class="flex items-start space-x-2">
+                    <span class="text-emerald-400 mt-0.5">&#10003;</span>
+                    <span>User accounts, roles, and destructive deletions remain dashboard-only.</span>
+                </li>
+                <li class="flex items-start space-x-2">
+                    <span class="text-emerald-400 mt-0.5">&#10003;</span>
+                    <span>Revoke any token immediately at any time.</span>
+                </li>
+            </ul>
+        </div>
+    </div>
+
+    <!-- Tokens Table -->
+    <div class="bg-[#161b22] border border-[#30363d] rounded-xl overflow-hidden">
+        <div class="px-6 py-4 border-b border-[#21262d] flex items-center justify-between">
+            <h2 class="text-sm font-semibold text-white">Access Tokens</h2>
+            <span class="text-xs text-slate-400">{{ tokens.len() }} total</span>
+        </div>
+
+        {% if tokens.is_empty() %}
+        <div class="p-10 text-center space-y-3">
+            <p class="text-sm text-slate-400">No MCP access tokens created yet.</p>
+            <button @click="createModal = true; createdToken = ''; errorMessage = ''; tokenName = '';"
+                class="px-4 py-2 bg-orange-600 hover:bg-orange-700 text-white rounded-lg text-xs font-medium transition">
+                Create Your First Token
+            </button>
+        </div>
+        {% else %}
+        <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+                <thead class="bg-[#0d1117]/60 text-slate-400 uppercase text-[11px] border-b border-[#21262d]">
+                    <tr>
+                        <th class="px-6 py-3">Name</th>
+                        <th class="px-6 py-3">Prefix</th>
+                        <th class="px-6 py-3">Permission</th>
+                        <th class="px-6 py-3">Status</th>
+                        <th class="px-6 py-3">Last Used</th>
+                        <th class="px-6 py-3">Expires</th>
+                        <th class="px-6 py-3 text-right">Action</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-[#21262d]">
+                    {% for t in tokens %}
+                    <tr class="hover:bg-[#1c2128]/50 transition">
+                        <td class="px-6 py-4 font-medium text-white">{{ t.name }}</td>
+                        <td class="px-6 py-4 font-mono text-slate-400">{{ t.token_prefix }}••••</td>
+                        <td class="px-6 py-4">
+                            {% if t.scope == "write" %}
+                            <span class="px-2 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/20 font-medium">Read &amp; Write</span>
+                            {% else %}
+                            <span class="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 font-medium">Read-Only</span>
+                            {% endif %}
+                        </td>
+                        <td class="px-6 py-4">
+                            {% if t.is_active %}
+                            <span class="inline-flex items-center space-x-1.5 text-emerald-400">
+                                <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                                <span>Active</span>
+                            </span>
+                            {% else %}
+                            <span class="inline-flex items-center space-x-1.5 text-slate-500">
+                                <span class="w-1.5 h-1.5 rounded-full bg-slate-500"></span>
+                                <span>{% if t.revoked_at.is_some() %}Revoked{% else %}Expired{% endif %}</span>
+                            </span>
+                            {% endif %}
+                        </td>
+                        <td class="px-6 py-4 text-slate-400">
+                            {% if let Some(lu) = t.last_used_at %}
+                                {{ lu.format("%Y-%m-%d %H:%M") }}
+                            {% else %}
+                                Never
+                            {% endif %}
+                        </td>
+                        <td class="px-6 py-4 text-slate-400">
+                            {% if let Some(exp) = t.expires_at %}
+                                {{ exp.format("%Y-%m-%d") }}
+                            {% else %}
+                                Never
+                            {% endif %}
+                        </td>
+                        <td class="px-6 py-4 text-right">
+                            {% if t.is_active %}
+                            <button data-id="{{ t.id }}" data-name="{{ t.name }}"
+                                @click="revokeToken($el.dataset.id, $el.dataset.name)"
+                                class="px-2.5 py-1 rounded bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/20 transition">
+                                Revoke
+                            </button>
+                            {% else %}
+                            <span class="text-slate-600">—</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% endif %}
+    </div>
+
+    <!-- Available Capabilities Reference -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div class="bg-[#161b22] border border-[#30363d] rounded-xl p-5 space-y-3">
+            <div class="flex items-center justify-between">
+                <h3 class="text-sm font-semibold text-white">Read-Only Tools</h3>
+                <span class="text-[11px] px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">{{ read_tools.len() }} tools</span>
+            </div>
+            <div class="space-y-2">
+                {% for tool in read_tools %}
+                <div class="bg-[#0d1117] border border-[#21262d] rounded-lg p-3">
+                    <div class="font-mono text-xs text-orange-300 font-semibold">{{ tool.name }}</div>
+                    <p class="text-[11px] text-slate-400 mt-1">{{ tool.description }}</p>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+
+        <div class="bg-[#161b22] border border-[#30363d] rounded-xl p-5 space-y-3">
+            <div class="flex items-center justify-between">
+                <h3 class="text-sm font-semibold text-white">Write Tools</h3>
+                <span class="text-[11px] px-2 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/20">{{ write_tools.len() }} tools</span>
+            </div>
+            <div class="space-y-2">
+                {% for tool in write_tools %}
+                <div class="bg-[#0d1117] border border-[#21262d] rounded-lg p-3">
+                    <div class="font-mono text-xs text-amber-300 font-semibold">{{ tool.name }}</div>
+                    <p class="text-[11px] text-slate-400 mt-1">{{ tool.description }}</p>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+
+    <!-- Create Token Modal -->
+    <div x-show="createModal" x-cloak
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+        @keydown.escape.window="closeAndReload()">
+        <div class="bg-[#161b22] border border-[#30363d] rounded-xl max-w-lg w-full p-6 shadow-2xl space-y-5"
+            @click.away="closeAndReload()">
+            <div class="flex items-center justify-between border-b border-[#21262d] pb-3">
+                <h3 class="text-base font-bold text-white" x-text="createdToken ? 'Token Created' : 'Create MCP Access Token'"></h3>
+                <button @click="closeAndReload()" class="text-slate-400 hover:text-white">&times;</button>
+            </div>
+
+            <template x-if="!createdToken">
+                <form @submit.prevent="submitCreate()" class="space-y-4">
+                    <template x-if="errorMessage">
+                        <div class="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300" x-text="errorMessage"></div>
+                    </template>
+
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Token Name <span class="text-rose-400">*</span></label>
+                        <input type="text" x-model="tokenName" required minlength="2" maxlength="100"
+                            placeholder="e.g. Antigravity Dev Workstation"
+                            class="w-full bg-[#0d1117] border border-[#30363d] rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-orange-500">
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Permission Level</label>
+                        <select x-model="tokenScope"
+                            class="w-full bg-[#0d1117] border border-[#30363d] rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-orange-500">
+                            <option value="write">Read &amp; Write (Monitor, trigger/cancel builds, create projects/services, set secrets)</option>
+                            <option value="read">Read-Only (View projects, pipelines, build logs, agents, and secret keys)</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Expiration (Optional)</label>
+                        <select x-model="expiresInDays"
+                            class="w-full bg-[#0d1117] border border-[#30363d] rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-orange-500">
+                            <option value="">Never expires</option>
+                            <option value="7">7 days</option>
+                            <option value="30">30 days</option>
+                            <option value="90">90 days</option>
+                            <option value="365">365 days</option>
+                        </select>
+                    </div>
+
+                    <div class="flex justify-end space-x-2 pt-2">
+                        <button type="button" @click="createModal = false"
+                            class="px-4 py-2 rounded-lg text-xs font-medium text-slate-300 bg-[#21262d] hover:bg-[#30363d] transition">
+                            Cancel
+                        </button>
+                        <button type="submit" :disabled="creating"
+                            class="px-4 py-2 rounded-lg text-xs font-medium text-white bg-orange-600 hover:bg-orange-700 disabled:opacity-50 transition">
+                            <span x-text="creating ? 'Creating...' : 'Generate Token'"></span>
+                        </button>
+                    </div>
+                </form>
+            </template>
+
+            <template x-if="createdToken">
+                <div class="space-y-4">
+                    <div class="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200">
+                        Copy and store this token now. For your security, it will not be shown again.
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Access Token</label>
+                        <div class="flex items-center space-x-2 bg-[#0d1117] border border-[#30363d] rounded-lg p-2.5">
+                            <input type="text" readonly :value="createdToken"
+                                class="w-full bg-transparent font-mono text-xs text-emerald-300 focus:outline-none select-all">
+                            <button type="button" @click="copyText(createdToken, 'copiedToken')"
+                                class="px-2.5 py-1 rounded bg-[#21262d] hover:bg-[#30363d] text-xs text-white shrink-0">
+                                <span x-text="copiedToken ? 'Copied!' : 'Copy'"></span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div>
+                        <div class="flex items-center justify-between mb-1">
+                            <label class="block text-xs font-medium text-slate-300">Ready-to-Use MCP Client Config</label>
+                            <button type="button" @click="copyText(configSnippet(), 'copiedConfig')"
+                                class="text-xs text-orange-400 hover:text-orange-300">
+                                <span x-text="copiedConfig ? 'Copied!' : 'Copy JSON'"></span>
+                            </button>
+                        </div>
+                        <pre class="bg-[#0d1117] border border-[#21262d] rounded-lg p-3 text-[11px] font-mono text-slate-300 overflow-x-auto max-h-48" x-text="configSnippet()"></pre>
+                    </div>
+
+                    <div class="flex justify-end pt-2">
+                        <button type="button" @click="closeAndReload()"
+                            class="px-4 py-2 rounded-lg text-xs font-medium text-white bg-orange-600 hover:bg-orange-700 transition">
+                            Done
+                        </button>
+                    </div>
+                </div>
+            </template>
+        </div>
+    </div>
+</div>
+{% endblock %}

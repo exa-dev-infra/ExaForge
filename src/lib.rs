@@ -21,6 +21,13 @@ use crate::{
             service::AgentService,
         },
         auth::{handler::auth_router, service::AuthService},
+        mcp::{
+            mcp_protocol_router,
+            mcp_tokens_router,
+            repository::PostgresMcpTokenRepository,
+            service::McpService,
+            tools::McpToolContext,
+        },
         pipelines::{
             repository::PostgresPipelineRepository,
             router as pipelines_router,
@@ -95,6 +102,7 @@ pub fn build_app(config: AppConfig, pool: PgPool, hub: Arc<RealtimeHub>) -> Rout
     let pipeline_repo = Arc::new(PostgresPipelineRepository);
     let rbac_repo = Arc::new(PostgresRbacRepository);
     let user_repo = Arc::new(PostgresUserRepository::new());
+    let mcp_repo = Arc::new(PostgresMcpTokenRepository);
 
     // Services
     let project_service = Arc::new(ProjectService::new(pool.clone(), project_repo));
@@ -118,12 +126,23 @@ pub fn build_app(config: AppConfig, pool: PgPool, hub: Arc<RealtimeHub>) -> Rout
     let user_service = Arc::new(UserService::with_default_repo(pool.clone()));
     let auth_service = Arc::new(AuthService::with_default_repos(pool.clone(), config.clone()));
     let rbac_service = Arc::new(RbacService::new(pool.clone(), rbac_repo, user_repo));
+    let mcp_service = Arc::new(McpService::new(
+        pool.clone(),
+        mcp_repo,
+        McpToolContext {
+            project_service: project_service.clone(),
+            pipeline_service: pipeline_service.clone(),
+            agent_service: agent_service.clone(),
+            secret_service: secret_service.clone(),
+        },
+    ));
 
     // REST API Routes
     let mut api_routes = Router::new()
         .nest("/auth", auth_router(auth_service))
         .nest("/users", user_router(user_service.clone()))
         .nest("/realtime", realtime_router(hub.clone()))
+        .nest("/mcp", mcp_tokens_router(mcp_service.clone()))
         .merge(projects_router(project_service.clone()))
         .merge(secrets_router(secret_service.clone()))
         .merge(agents_router(agent_service.clone(), hub.clone(), pool.clone()))
@@ -149,6 +168,7 @@ pub fn build_app(config: AppConfig, pool: PgPool, hub: Arc<RealtimeHub>) -> Rout
         secret_service,
         user_service,
         rbac_service,
+        mcp_service: mcp_service.clone(),
     };
 
     let health_router = Router::new()
@@ -157,6 +177,7 @@ pub fn build_app(config: AppConfig, pool: PgPool, hub: Arc<RealtimeHub>) -> Rout
 
     Router::new()
         .merge(web_router(web_ctx))
+        .merge(mcp_protocol_router(mcp_service))
         .merge(health_router)
         .nest("/api/v1", api_routes)
         .layer(create_trace_layer::<axum::body::Body>())

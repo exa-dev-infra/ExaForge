@@ -58,6 +58,22 @@ enum Commands {
         #[arg(short, long, env = "EXAFORGE_WORKSPACE_DIR")]
         workspace_dir: Option<PathBuf>,
     },
+
+    /// Start a local stdio MCP server bridge connected to an ExaForge Controller
+    Mcp {
+        /// ExaForge server URL (e.g. https://exaforge.example.com or http://localhost:8080)
+        #[arg(
+            short,
+            long,
+            env = "EXAFORGE_URL",
+            default_value = "http://localhost:8080"
+        )]
+        url: String,
+
+        /// Scoped MCP access token created in the ExaForge dashboard
+        #[arg(short, long, env = "EXAFORGE_MCP_TOKEN")]
+        token: String,
+    },
 }
 
 #[tokio::main]
@@ -65,10 +81,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cli = Cli::parse();
     let config = AppConfig::from_env();
 
-    // Initialize structured JSON logger
-    init_logger(&config, None);
+    let command = cli.command.unwrap_or(Commands::Serve);
 
-    match cli.command.unwrap_or(Commands::Serve) {
+    // Avoid polluting stdout with structured logs when running stdio MCP mode
+    if !matches!(command, Commands::Mcp { .. }) {
+        init_logger(&config, None);
+    }
+
+    match command {
         Commands::Serve => {
             info!(
                 host = %config.host,
@@ -148,6 +168,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
             let daemon = WorkerAgentDaemon::new(agent_cfg);
             daemon.run().await.map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
+        }
+        Commands::Mcp { url, token } => {
+            exaforge::modules::mcp::stdio::run_stdio_bridge(&url, &token).await?;
         }
     }
 

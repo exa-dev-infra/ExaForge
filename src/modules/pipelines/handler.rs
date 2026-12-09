@@ -8,6 +8,7 @@ use uuid::Uuid;
 use crate::{
     modules::projects::service::ProjectService,
     pkg::{
+        auth::jwt::{AuthenticatedUser, OperatorUser},
         errors::AppError,
         response::{BaseResponse, PaginatedResponse},
         validation::ValidatedJson,
@@ -19,6 +20,7 @@ use super::{
 };
 
 pub async fn trigger_pipeline_handler(
+    operator: OperatorUser,
     State((pipeline_service, project_service)): State<(Arc<PipelineService>, Arc<ProjectService>)>,
     Path((project_slug, service_slug)): Path<(String, String)>,
     ValidatedJson(payload): ValidatedJson<ManualTriggerRequest>,
@@ -32,7 +34,7 @@ pub async fn trigger_pipeline_handler(
         project.id,
         service.id,
         "manual",
-        None,
+        Some(operator.id),
         &git_ref,
         "HEAD",
         Some("Manual workflow dispatch trigger"),
@@ -44,6 +46,7 @@ pub async fn trigger_pipeline_handler(
 }
 
 pub async fn get_pipeline_handler(
+    _user: AuthenticatedUser,
     State((pipeline_service, _)): State<(Arc<PipelineService>, Arc<ProjectService>)>,
     Path(id): Path<Uuid>,
 ) -> Result<impl IntoResponse, AppError> {
@@ -52,6 +55,7 @@ pub async fn get_pipeline_handler(
 }
 
 pub async fn cancel_pipeline_handler(
+    _operator: OperatorUser,
     State((pipeline_service, _)): State<(Arc<PipelineService>, Arc<ProjectService>)>,
     Path(id): Path<Uuid>,
 ) -> Result<impl IntoResponse, AppError> {
@@ -60,6 +64,7 @@ pub async fn cancel_pipeline_handler(
 }
 
 pub async fn rerun_pipeline_handler(
+    _operator: OperatorUser,
     State((pipeline_service, _)): State<(Arc<PipelineService>, Arc<ProjectService>)>,
     Path(id): Path<Uuid>,
 ) -> Result<impl IntoResponse, AppError> {
@@ -68,6 +73,7 @@ pub async fn rerun_pipeline_handler(
 }
 
 pub async fn get_job_handler(
+    _user: AuthenticatedUser,
     State((pipeline_service, _)): State<(Arc<PipelineService>, Arc<ProjectService>)>,
     Path(id): Path<Uuid>,
 ) -> Result<impl IntoResponse, AppError> {
@@ -76,6 +82,7 @@ pub async fn get_job_handler(
 }
 
 pub async fn get_job_logs_handler(
+    _user: AuthenticatedUser,
     State((pipeline_service, _)): State<(Arc<PipelineService>, Arc<ProjectService>)>,
     Path(id): Path<Uuid>,
 ) -> Result<impl IntoResponse, AppError> {
@@ -84,6 +91,7 @@ pub async fn get_job_logs_handler(
 }
 
 pub async fn list_pipelines_handler(
+    _user: AuthenticatedUser,
     State((pipeline_service, _)): State<(Arc<PipelineService>, Arc<ProjectService>)>,
     Query(query): Query<PipelineHistoryQuery>,
 ) -> Result<impl IntoResponse, AppError> {
@@ -109,6 +117,7 @@ pub async fn list_pipelines_handler(
 }
 
 pub async fn list_service_pipelines_handler(
+    _user: AuthenticatedUser,
     State((pipeline_service, _)): State<(Arc<PipelineService>, Arc<ProjectService>)>,
     Path(service_id): Path<Uuid>,
     Query(query): Query<PipelineHistoryQuery>,

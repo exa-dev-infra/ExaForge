@@ -217,7 +217,7 @@ pub async fn create_token_handler(
     user: AuthenticatedUser,
     ValidatedJson(payload): ValidatedJson<CreateMcpTokenRequest>,
 ) -> Result<impl IntoResponse, AppError> {
-    let created = service.create_token(user.id, payload).await?;
+    let created = service.create_token(&user, payload).await?;
     Ok(BaseResponse::created(
         created,
         "MCP access token created successfully",

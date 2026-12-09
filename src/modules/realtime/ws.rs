@@ -8,9 +8,10 @@ use axum::{
 use futures_util::{SinkExt, StreamExt};
 use std::sync::Arc;
 
-use crate::pkg::realtime::RealtimeHub;
+use crate::pkg::{auth::jwt::AuthenticatedUser, realtime::RealtimeHub};
 
 pub async fn ws_handler(
+    _user: AuthenticatedUser,
     ws: WebSocketUpgrade,
     State(hub): State<Arc<RealtimeHub>>,
 ) -> impl IntoResponse {

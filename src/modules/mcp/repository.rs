@@ -87,11 +87,18 @@ impl McpTokenRepository for PostgresMcpTokenRepository {
         pool: &PgPool,
         token_hash: &str,
     ) -> Result<Option<McpTokenRecord>, AppError> {
-        sqlx::query_as::<_, McpTokenRecord>("SELECT * FROM mcp_tokens WHERE token_hash = $1")
-            .bind(token_hash)
-            .fetch_optional(pool)
-            .await
-            .map_err(|e| AppError::database(format!("Failed to verify MCP token: {}", e)))
+        sqlx::query_as::<_, McpTokenRecord>(
+            r#"
+            SELECT m.*
+            FROM mcp_tokens m
+            INNER JOIN users u ON u.id = m.user_id
+            WHERE m.token_hash = $1 AND u.is_active = TRUE
+            "#,
+        )
+        .bind(token_hash)
+        .fetch_optional(pool)
+        .await
+        .map_err(|e| AppError::database(format!("Failed to verify MCP token: {}", e)))
     }
 
     async fn list_all(&self, pool: &PgPool) -> Result<Vec<McpTokenRecord>, AppError> {

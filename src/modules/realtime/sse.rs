@@ -6,9 +6,10 @@ use futures_util::stream::Stream;
 use std::{convert::Infallible, sync::Arc, time::Duration};
 use tokio_stream::{wrappers::BroadcastStream, StreamExt as _};
 
-use crate::pkg::realtime::RealtimeHub;
+use crate::pkg::{auth::jwt::AuthenticatedUser, realtime::RealtimeHub};
 
 pub async fn sse_handler(
+    _user: AuthenticatedUser,
     State(hub): State<Arc<RealtimeHub>>,
 ) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
     let rx = hub.subscribe();

@@ -28,7 +28,7 @@ use crate::{
         secrets::{dto::SecretSummaryResponse, service::SecretService},
         user::{dto::UserResponse, service::UserService},
     },
-    pkg::errors::AppError,
+    pkg::{auth::jwt::AuthenticatedUser, errors::AppError},
 };
 
 #[derive(Template)]
@@ -120,6 +120,7 @@ pub struct McpTemplate {
     pub tokens: Vec<McpTokenSummary>,
     pub read_tools: Vec<McpToolCatalogItem>,
     pub write_tools: Vec<McpToolCatalogItem>,
+    pub can_create_write: bool,
 }
 
 #[derive(Template)]
@@ -239,8 +240,14 @@ pub async fn secrets_view(
 }
 
 pub async fn users_view(
+    user: AuthenticatedUser,
     State(ctx): State<WebContext>,
-) -> Result<UsersTemplate, AppError> {
+) -> Result<axum::response::Response, AppError> {
+    use axum::response::IntoResponse;
+    if user.role != "admin" && user.role != "super_admin" {
+        return Ok(axum::response::Redirect::to("/").into_response());
+    }
+
     let (users, _, _, _) = ctx.user_service.list_users(Default::default()).await?;
     let roles = ctx.rbac_service.list_roles().await?;
     let projects = ctx.project_service.list_projects().await?;
@@ -251,21 +258,25 @@ pub async fn users_view(
         roles,
         projects,
         services,
-    })
+    }
+    .into_response())
 }
 
 pub async fn mcp_access_view(
+    user: AuthenticatedUser,
     State(ctx): State<WebContext>,
 ) -> Result<McpTemplate, AppError> {
-    let tokens = ctx.mcp_service.list_all_tokens().await?;
+    let tokens = ctx.mcp_service.list_tokens_for_user(&user).await?;
     let all_tools = mcp_catalog_items();
     let read_tools = all_tools.iter().filter(|t| t.scope == "read").cloned().collect();
     let write_tools = all_tools.iter().filter(|t| t.scope == "write").cloned().collect();
+    let can_create_write = matches!(user.role.as_str(), "developer" | "admin" | "super_admin");
 
     Ok(McpTemplate {
         tokens,
         read_tools,
         write_tools,
+        can_create_write,
     })
 }
 

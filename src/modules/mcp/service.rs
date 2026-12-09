@@ -53,7 +53,7 @@ impl McpService {
 
     pub async fn create_token(
         &self,
-        user_id: Uuid,
+        user: &AuthenticatedUser,
         req: CreateMcpTokenRequest,
     ) -> Result<CreateMcpTokenResponse, AppError> {
         let scope = req.scope.trim().to_lowercase();
@@ -61,6 +61,14 @@ impl McpService {
             return Err(AppError::bad_request(
                 "Scope must be either 'read' or 'write'",
                 CODE_BAD_REQUEST,
+            ));
+        }
+
+        // Prevent privilege escalation: viewer/user accounts cannot mint write-scoped MCP tokens
+        if scope == "write" && !matches!(user.role.as_str(), "developer" | "admin" | "super_admin") {
+            return Err(AppError::forbidden(
+                "Forbidden: Read-only accounts can only create Read-Only MCP tokens",
+                CODE_FORBIDDEN,
             ));
         }
 
@@ -88,7 +96,7 @@ impl McpService {
             .repo
             .create_token(
                 &mut tx,
-                user_id,
+                user.id,
                 req.name.trim(),
                 &token_prefix,
                 &token_hash,
@@ -103,7 +111,7 @@ impl McpService {
 
         info!(
             token_id = %record.id,
-            user_id = %user_id,
+            user_id = %user.id,
             scope = %record.scope,
             "Created MCP access token"
         );

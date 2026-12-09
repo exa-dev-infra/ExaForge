@@ -154,6 +154,37 @@ where
     }
 }
 
+/// Extractor for routes that require operator/write privileges (`developer`, `admin`, or `super_admin`).
+/// Explicitly rejects read-only `viewer` or `user` roles with 403 Forbidden.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OperatorUser(pub AuthenticatedUser);
+
+impl std::ops::Deref for OperatorUser {
+    type Target = AuthenticatedUser;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+#[async_trait]
+impl<S> FromRequestParts<S> for OperatorUser
+where
+    S: Send + Sync,
+{
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        let user = AuthenticatedUser::from_request_parts(parts, state).await?;
+        if !matches!(user.role.as_str(), "developer" | "admin" | "super_admin") {
+            return Err(AppError::forbidden(
+                "Forbidden: Developer or Admin privileges required",
+                crate::constants::codes::CODE_FORBIDDEN,
+            ));
+        }
+        Ok(OperatorUser(user))
+    }
+}
+
 /// Extractor for routes that strictly require the `admin` role.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AdminUser(pub AuthenticatedUser);

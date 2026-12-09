@@ -14,7 +14,9 @@ use crate::{
         service::AuthService,
     },
     pkg::{
-        auth::jwt::AuthenticatedUser, errors::AppError, response::BaseResponse,
+        auth::jwt::{AdminUser, AuthenticatedUser},
+        errors::AppError,
+        response::BaseResponse,
         validation::ValidatedJson,
     },
 };
@@ -76,6 +78,7 @@ fn extract_client_info(headers: &HeaderMap) -> (Option<String>, Option<String>) 
 }
 
 pub async fn register_handler(
+    _admin: AdminUser,
     State(service): State<Arc<AuthService>>,
     jar: CookieJar,
     headers: HeaderMap,

@@ -6,6 +6,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::pkg::{
+    auth::jwt::{AdminUser, AuthenticatedUser, OperatorUser},
     errors::AppError,
     response::BaseResponse,
     validation::ValidatedJson,
@@ -16,6 +17,7 @@ use super::{
 };
 
 pub async fn list_projects_handler(
+    _user: AuthenticatedUser,
     State(service): State<Arc<ProjectService>>,
 ) -> Result<impl IntoResponse, AppError> {
     let projects = service.list_projects().await?;
@@ -23,6 +25,7 @@ pub async fn list_projects_handler(
 }
 
 pub async fn create_project_handler(
+    _operator: OperatorUser,
     State(service): State<Arc<ProjectService>>,
     ValidatedJson(payload): ValidatedJson<CreateProjectRequest>,
 ) -> Result<impl IntoResponse, AppError> {
@@ -31,6 +34,7 @@ pub async fn create_project_handler(
 }
 
 pub async fn get_project_handler(
+    _user: AuthenticatedUser,
     State(service): State<Arc<ProjectService>>,
     Path(slug): Path<String>,
 ) -> Result<impl IntoResponse, AppError> {
@@ -39,14 +43,20 @@ pub async fn get_project_handler(
 }
 
 pub async fn delete_project_handler(
+    _admin: AdminUser,
     State(service): State<Arc<ProjectService>>,
-    Path(id): Path<Uuid>,
+    Path(id_or_slug): Path<String>,
 ) -> Result<impl IntoResponse, AppError> {
-    service.delete_project(id).await?;
+    let project_id = match Uuid::parse_str(&id_or_slug) {
+        Ok(id) => id,
+        Err(_) => service.get_project_by_slug(&id_or_slug).await?.id,
+    };
+    service.delete_project(project_id).await?;
     Ok(BaseResponse::success(true, "Project deleted successfully"))
 }
 
 pub async fn list_services_handler(
+    _user: AuthenticatedUser,
     State(service): State<Arc<ProjectService>>,
     Path(project_id): Path<Uuid>,
 ) -> Result<impl IntoResponse, AppError> {
@@ -55,6 +65,7 @@ pub async fn list_services_handler(
 }
 
 pub async fn create_service_handler(
+    _operator: OperatorUser,
     State(service): State<Arc<ProjectService>>,
     Path(project_id): Path<Uuid>,
     ValidatedJson(payload): ValidatedJson<CreateServiceRequest>,
@@ -64,6 +75,7 @@ pub async fn create_service_handler(
 }
 
 pub async fn delete_service_handler(
+    _admin: AdminUser,
     State(service): State<Arc<ProjectService>>,
     Path(id): Path<Uuid>,
 ) -> Result<impl IntoResponse, AppError> {

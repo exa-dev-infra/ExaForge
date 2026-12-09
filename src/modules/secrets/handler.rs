@@ -6,6 +6,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::pkg::{
+    auth::jwt::{AdminUser, AuthenticatedUser, OperatorUser},
     errors::AppError,
     response::BaseResponse,
     validation::ValidatedJson,
@@ -16,6 +17,7 @@ use super::{
 };
 
 pub async fn list_secrets_handler(
+    _user: AuthenticatedUser,
     State(service): State<Arc<SecretService>>,
 ) -> Result<impl IntoResponse, AppError> {
     let summaries = service.list_secrets_summary().await?;
@@ -23,6 +25,7 @@ pub async fn list_secrets_handler(
 }
 
 pub async fn create_secret_handler(
+    _operator: OperatorUser,
     State(service): State<Arc<SecretService>>,
     ValidatedJson(payload): ValidatedJson<CreateSecretRequest>,
 ) -> Result<impl IntoResponse, AppError> {
@@ -31,6 +34,7 @@ pub async fn create_secret_handler(
 }
 
 pub async fn delete_secret_handler(
+    _admin: AdminUser,
     State(service): State<Arc<SecretService>>,
     Path(id): Path<Uuid>,
 ) -> Result<impl IntoResponse, AppError> {
@@ -39,6 +43,7 @@ pub async fn delete_secret_handler(
 }
 
 pub async fn sync_exavault_handler(
+    _operator: OperatorUser,
     State(service): State<Arc<SecretService>>,
     ValidatedJson(payload): ValidatedJson<SyncExaVaultRequest>,
 ) -> Result<impl IntoResponse, AppError> {

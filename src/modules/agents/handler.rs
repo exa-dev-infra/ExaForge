@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 use crate::{
     pkg::{
+        auth::jwt::{AdminUser, AuthenticatedUser},
         errors::AppError,
         realtime::RealtimeHub,
         response::BaseResponse,
@@ -32,6 +33,7 @@ pub struct AgentContext {
 }
 
 pub async fn register_agent_handler(
+    _admin: AdminUser,
     State(ctx): State<AgentContext>,
     ValidatedJson(payload): ValidatedJson<RegisterAgentRequest>,
 ) -> Result<impl IntoResponse, AppError> {
@@ -40,6 +42,7 @@ pub async fn register_agent_handler(
 }
 
 pub async fn list_agents_handler(
+    _user: AuthenticatedUser,
     State(ctx): State<AgentContext>,
 ) -> Result<impl IntoResponse, AppError> {
     let agents = ctx.service.list_agents().await?;

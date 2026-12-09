@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use crate::{
     pkg::{
-        auth::jwt::AdminUser,
+        auth::jwt::{AdminUser, AuthenticatedUser},
         errors::AppError,
         response::BaseResponse,
         validation::ValidatedJson,
@@ -21,6 +21,7 @@ use super::{
 };
 
 pub async fn list_roles_handler(
+    _user: AuthenticatedUser,
     State(service): State<Arc<RbacService>>,
 ) -> Result<impl IntoResponse, AppError> {
     let roles = service.list_roles().await?;
@@ -28,6 +29,7 @@ pub async fn list_roles_handler(
 }
 
 pub async fn list_project_members_handler(
+    _user: AuthenticatedUser,
     State(service): State<Arc<RbacService>>,
     Path(project_id): Path<Uuid>,
 ) -> Result<impl IntoResponse, AppError> {
@@ -55,6 +57,7 @@ pub async fn remove_project_member_handler(
 }
 
 pub async fn list_service_members_handler(
+    _user: AuthenticatedUser,
     State(service): State<Arc<RbacService>>,
     Path((_project_id, service_id)): Path<(Uuid, Uuid)>,
 ) -> Result<impl IntoResponse, AppError> {

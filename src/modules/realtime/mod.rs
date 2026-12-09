@@ -10,7 +10,11 @@ use axum::{
 use serde::Deserialize;
 use std::sync::Arc;
 
-use crate::{pkg::realtime::RealtimeHub, pkg::response::BaseResponse};
+use crate::{
+    pkg::auth::jwt::AdminUser,
+    pkg::realtime::RealtimeHub,
+    pkg::response::BaseResponse,
+};
 
 #[derive(Debug, Deserialize)]
 pub struct BroadcastRequest {
@@ -18,6 +22,7 @@ pub struct BroadcastRequest {
 }
 
 pub async fn broadcast_handler(
+    _admin: AdminUser,
     State(hub): State<Arc<RealtimeHub>>,
     Json(payload): Json<BroadcastRequest>,
 ) -> impl IntoResponse {

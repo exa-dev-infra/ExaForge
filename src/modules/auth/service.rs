@@ -149,6 +149,13 @@ impl AuthService {
             .await?
             .ok_or_else(AppError::invalid_credentials)?;
 
+        if !user_record.is_active {
+            return Err(AppError::forbidden(
+                "Account is suspended. Please contact an administrator.",
+                crate::constants::codes::CODE_ACCOUNT_DEACTIVATED,
+            ));
+        }
+
         let is_valid = verify_password(&req.password, &user_record.password)?;
         if !is_valid {
             return Err(AppError::invalid_credentials());
@@ -244,6 +251,13 @@ impl AuthService {
             .find_by_id(&self.pool, token_record.user_id)
             .await?
             .ok_or_else(AppError::user_not_found)?;
+
+        if !user.is_active {
+            return Err(AppError::forbidden(
+                "Account is suspended. Please contact an administrator.",
+                crate::constants::codes::CODE_ACCOUNT_DEACTIVATED,
+            ));
+        }
 
         let new_tokens = generate_token_pair(
             &user.id,

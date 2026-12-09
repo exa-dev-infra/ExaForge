@@ -116,6 +116,24 @@ pub struct UsersTemplate {
     pub roles: Vec<RoleRecord>,
     pub projects: Vec<ProjectRecord>,
     pub services: Vec<ServiceRecord>,
+    pub current_user_id: Uuid,
+    pub active_users_count: usize,
+    pub active_super_admins_count: usize,
+}
+
+impl UsersTemplate {
+    pub fn is_protected(&self, u: &UserResponse) -> bool {
+        if u.id == self.current_user_id {
+            return true;
+        }
+        if u.is_active && self.active_users_count <= 1 {
+            return true;
+        }
+        if u.is_active && u.role == "super_admin" && self.active_super_admins_count <= 1 {
+            return true;
+        }
+        false
+    }
 }
 
 #[derive(Template)]
@@ -253,7 +271,18 @@ pub async fn users_view(
         return Ok(axum::response::Redirect::to("/").into_response());
     }
 
-    let (users, _, _, _) = ctx.user_service.list_users(Default::default()).await?;
+    let (users, _, _, _) = ctx
+        .user_service
+        .list_users(crate::modules::user::dto::ListUsersQuery {
+            limit: Some(100),
+            ..Default::default()
+        })
+        .await?;
+    let active_users_count = users.iter().filter(|u| u.is_active).count();
+    let active_super_admins_count = users
+        .iter()
+        .filter(|u| u.is_active && u.role == "super_admin")
+        .count();
     let roles = ctx.rbac_service.list_roles().await?;
     let projects = ctx.project_service.list_projects().await?;
     let services = ctx.project_service.list_all_services().await?;
@@ -263,6 +292,9 @@ pub async fn users_view(
         roles,
         projects,
         services,
+        current_user_id: user.id,
+        active_users_count,
+        active_super_admins_count,
     }
     .into_response())
 }

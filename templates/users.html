@@ -61,10 +61,26 @@
             this.errorMessage = err.message;
         }
     },
-    async deleteUser(userId) {
-        if (!confirm('Are you sure you want to deactivate/delete this user?')) return;
+    async toggleUserStatus(userId, userName, makeActive) {
+        const actionLabel = makeActive ? 'activate' : 'suspend';
+        if (!confirm(`Are you sure you want to ${actionLabel} user '${userName}'?`)) return;
         try {
-            const res = await fetch(`/api/v1/users/${userId}`, { method: 'DELETE' });
+            const res = await fetch(`/api/v1/users/${userId}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ is_active: makeActive })
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.message || `Failed to ${actionLabel} user`);
+            window.location.reload();
+        } catch (err) {
+            alert(err.message);
+        }
+    },
+    async deleteUser(userId, userName) {
+        if (!confirm(`Permanently delete user '${userName}'? This will revoke all their sessions and MCP tokens and cannot be undone.`)) return;
+        try {
+            const res = await fetch(`/api/v1/users/${userId}/hard`, { method: 'DELETE' });
             if (!res.ok) {
                 const data = await res.json();
                 throw new Error(data.message || 'Failed to delete user');
@@ -176,15 +192,31 @@
                                 {{ u.created_at.format("%Y-%m-%d %H:%M") }}
                             </td>
                             <td class="px-6 py-4 text-right">
-                                {% if users.len() <= 1 || u.role == "super_admin" %}
+                                {% if self.is_protected(u) %}
                                 <span class="text-xs text-slate-500 font-mono px-2 py-0.5 rounded bg-[#161b22] border border-[#21262d]">
-                                    Protected
+                                    {% if u.id == current_user_id %}Current Account{% else %}Protected{% endif %}
                                 </span>
                                 {% else %}
-                                <button @click="deleteUser('{{ u.id }}')"
-                                    class="text-xs text-rose-400 hover:text-rose-300 transition hover:underline">
-                                    Delete
-                                </button>
+                                <div class="inline-flex items-center space-x-2">
+                                    {% if u.is_active %}
+                                    <button data-id="{{ u.id }}" data-name="{{ u.name }}"
+                                        @click="toggleUserStatus($el.dataset.id, $el.dataset.name, false)"
+                                        class="px-2.5 py-1 text-xs rounded bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/20 transition">
+                                        Suspend
+                                    </button>
+                                    {% else %}
+                                    <button data-id="{{ u.id }}" data-name="{{ u.name }}"
+                                        @click="toggleUserStatus($el.dataset.id, $el.dataset.name, true)"
+                                        class="px-2.5 py-1 text-xs rounded bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/20 transition">
+                                        Activate
+                                    </button>
+                                    {% endif %}
+                                    <button data-id="{{ u.id }}" data-name="{{ u.name }}"
+                                        @click="deleteUser($el.dataset.id, $el.dataset.name)"
+                                        class="px-2.5 py-1 text-xs rounded bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/20 transition">
+                                        Delete
+                                    </button>
+                                </div>
                                 {% endif %}
                             </td>
                         </tr>

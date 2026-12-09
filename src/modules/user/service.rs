@@ -115,8 +115,35 @@ impl UserService {
         id: Uuid,
         req: UpdateUserRequest,
     ) -> Result<UserResponse, AppError> {
-        if !self.repo.exists_by_id(&self.pool, id).await? {
-            return Err(AppError::user_not_found());
+        let target = self
+            .repo
+            .find_by_id(&self.pool, id)
+            .await?
+            .ok_or_else(AppError::user_not_found)?;
+
+        let deactivating = req.is_active == Some(false) && target.is_active;
+        let demoting_super_admin = target.is_active
+            && target.role == "super_admin"
+            && req.role.as_deref().map(|r| r != "super_admin").unwrap_or(false);
+
+        if deactivating {
+            let total_active = self.repo.count_active(&self.pool).await?;
+            if total_active <= 1 {
+                return Err(AppError::bad_request(
+                    "Cannot suspend the last remaining active user in the system.",
+                    crate::constants::codes::CODE_BAD_REQUEST,
+                ));
+            }
+        }
+
+        if (deactivating && target.role == "super_admin") || demoting_super_admin {
+            let super_admins = self.repo.count_active_super_admins(&self.pool).await?;
+            if super_admins <= 1 {
+                return Err(AppError::bad_request(
+                    "Cannot suspend or demote the last remaining Super Administrator.",
+                    crate::constants::codes::CODE_BAD_REQUEST,
+                ));
+            }
         }
 
         if let Some(new_email) = &req.email {
@@ -143,20 +170,26 @@ impl UserService {
 
     /// Soft delete user by ID (`is_active = false`) and revoke all sessions.
     pub async fn delete_user(&self, id: Uuid) -> Result<(), AppError> {
-        let total_active = self.repo.count_active(&self.pool).await?;
-        if total_active <= 1 {
-            return Err(AppError::bad_request(
-                "Cannot delete or deactivate the last remaining user in the system.",
-                crate::constants::codes::CODE_BAD_REQUEST,
-            ));
-        }
+        let target = self
+            .repo
+            .find_by_id(&self.pool, id)
+            .await?
+            .ok_or_else(AppError::user_not_found)?;
 
-        if let Some(target) = self.repo.find_by_id(&self.pool, id).await? {
+        if target.is_active {
+            let total_active = self.repo.count_active(&self.pool).await?;
+            if total_active <= 1 {
+                return Err(AppError::bad_request(
+                    "Cannot suspend the last remaining active user in the system.",
+                    crate::constants::codes::CODE_BAD_REQUEST,
+                ));
+            }
+
             if target.role == "super_admin" {
                 let super_admins = self.repo.count_active_super_admins(&self.pool).await?;
                 if super_admins <= 1 {
                     return Err(AppError::bad_request(
-                        "Cannot delete or deactivate the last remaining Super Administrator.",
+                        "Cannot suspend the last remaining Super Administrator.",
                         crate::constants::codes::CODE_BAD_REQUEST,
                     ));
                 }
@@ -175,15 +208,23 @@ impl UserService {
 
     /// Hard delete user permanently from the database.
     pub async fn hard_delete_user(&self, id: Uuid) -> Result<(), AppError> {
-        let total_active = self.repo.count_active(&self.pool).await?;
-        if total_active <= 1 {
-            return Err(AppError::bad_request(
-                "Cannot delete the last remaining user in the system.",
-                crate::constants::codes::CODE_BAD_REQUEST,
-            ));
-        }
+        let target = self
+            .repo
+            .find_by_id(&self.pool, id)
+            .await?
+            .ok_or_else(AppError::user_not_found)?;
 
-        if let Some(target) = self.repo.find_by_id(&self.pool, id).await? {
+        // Only protect against deleting the last active user / last active super_admin.
+        // Already-suspended users can always be deleted cleanly.
+        if target.is_active {
+            let total_active = self.repo.count_active(&self.pool).await?;
+            if total_active <= 1 {
+                return Err(AppError::bad_request(
+                    "Cannot delete the last remaining active user in the system.",
+                    crate::constants::codes::CODE_BAD_REQUEST,
+                ));
+            }
+
             if target.role == "super_admin" {
                 let super_admins = self.repo.count_active_super_admins(&self.pool).await?;
                 if super_admins <= 1 {

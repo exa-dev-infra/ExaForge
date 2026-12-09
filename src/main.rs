@@ -7,7 +7,7 @@ use exaforge::{
     agent::{AgentConfig, WorkerAgentDaemon},
     build_app,
     config::AppConfig,
-    database::postgres::{create_postgres_pool, run_migrations},
+    database::postgres::{create_postgres_pool, ensure_mcp_tokens_table, run_migrations},
     pkg::{logging::init_logger, realtime::RealtimeHub},
 };
 
@@ -105,6 +105,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         tracing::warn!(error = %e, "Migration check failed, continuing with existing schema");
                     } else {
                         info!("Database migrations executed successfully");
+                    }
+                    if let Err(e) = ensure_mcp_tokens_table(&pool).await {
+                        tracing::error!(error = %e, "Failed to ensure mcp_tokens schema");
                     }
                     if let Err(e) = exaforge::seed_default_super_admin(&pool).await {
                         tracing::warn!(error = %e, "Default super admin seed failed");

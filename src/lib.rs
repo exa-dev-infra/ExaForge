@@ -139,7 +139,7 @@ pub fn build_app(config: AppConfig, pool: PgPool, hub: Arc<RealtimeHub>) -> Rout
 
     // REST API Routes
     let mut api_routes = Router::new()
-        .nest("/auth", auth_router(auth_service))
+        .nest("/auth", auth_router(auth_service.clone()))
         .nest("/users", user_router(user_service.clone()))
         .nest("/realtime", realtime_router(hub.clone()))
         .nest("/mcp", mcp_tokens_router(mcp_service.clone()))
@@ -169,6 +169,7 @@ pub fn build_app(config: AppConfig, pool: PgPool, hub: Arc<RealtimeHub>) -> Rout
         user_service,
         rbac_service,
         mcp_service: mcp_service.clone(),
+        auth_service,
     };
 
     let health_router = Router::new()

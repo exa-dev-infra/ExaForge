@@ -11,6 +11,10 @@ use uuid::Uuid;
 use crate::{
     modules::{
         agents::{dto::AgentRecord, service::AgentService},
+        auth::{
+            handler::{create_access_cookie, create_refresh_cookie},
+            service::AuthService,
+        },
         mcp::{
             dto::{McpTokenSummary, McpToolCatalogItem},
             service::McpService,
@@ -136,6 +140,7 @@ pub struct WebContext {
     pub user_service: Arc<UserService>,
     pub rbac_service: Arc<RbacService>,
     pub mcp_service: Arc<McpService>,
+    pub auth_service: Arc<AuthService>,
 }
 
 pub async fn dashboard_view(
@@ -280,9 +285,8 @@ pub async fn mcp_access_view(
     })
 }
 
-pub async fn login_view(headers: axum::http::HeaderMap) -> axum::response::Response {
-    use axum::response::IntoResponse;
-    let token = headers
+fn extract_cookie_value(headers: &axum::http::HeaderMap, names: &[&str]) -> Option<String> {
+    headers
         .get(axum::http::header::COOKIE)
         .and_then(|h| h.to_str().ok())
         .and_then(|cookie_str| {
@@ -290,19 +294,51 @@ pub async fn login_view(headers: axum::http::HeaderMap) -> axum::response::Respo
                 let mut kv = pair.trim().splitn(2, '=');
                 let k = kv.next()?;
                 let v = kv.next()?;
-                if k == "access_token" || k == "token" {
+                if names.contains(&k) && !v.is_empty() {
                     Some(v.to_string())
                 } else {
                     None
                 }
             })
-        });
+        })
+}
 
+pub async fn login_view(
+    State(ctx): State<WebContext>,
+    headers: axum::http::HeaderMap,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+
+    let access_token = extract_cookie_value(&headers, &["access_token", "token"]);
     let secret = crate::pkg::auth::jwt::get_jwt_secret();
 
-    if let Some(t) = token {
+    if let Some(t) = access_token {
         if crate::pkg::auth::jwt::verify_access_token(&t, &secret).is_ok() {
             return axum::response::Redirect::to("/").into_response();
+        }
+    }
+
+    // If access token expired but refresh token is still valid, refresh transparently and redirect
+    if let Some(refresh_token) = extract_cookie_value(&headers, &["refresh_token"]) {
+        let ua = headers
+            .get(axum::http::header::USER_AGENT)
+            .and_then(|v| v.to_str().ok());
+        let ip = headers
+            .get("x-forwarded-for")
+            .or_else(|| headers.get("x-real-ip"))
+            .and_then(|v| v.to_str().ok());
+
+        if let Ok(auth_res) = ctx.auth_service.refresh(&refresh_token, ua, ip).await {
+            let mut resp = axum::response::Redirect::to("/").into_response();
+            let access_cookie = create_access_cookie(&auth_res.tokens.access_token, false);
+            let refresh_cookie = create_refresh_cookie(&auth_res.tokens.refresh_token, false);
+            if let Ok(v) = axum::http::HeaderValue::from_str(&access_cookie.to_string()) {
+                resp.headers_mut().append(axum::http::header::SET_COOKIE, v);
+            }
+            if let Ok(v) = axum::http::HeaderValue::from_str(&refresh_cookie.to_string()) {
+                resp.headers_mut().append(axum::http::header::SET_COOKIE, v);
+            }
+            return resp;
         }
     }
 
@@ -310,45 +346,71 @@ pub async fn login_view(headers: axum::http::HeaderMap) -> axum::response::Respo
 }
 
 pub async fn web_auth_middleware(
-    req: axum::extract::Request,
+    State(ctx): State<WebContext>,
+    mut req: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> axum::response::Response {
     use axum::response::IntoResponse;
-    let token = req
-        .headers()
-        .get(axum::http::header::COOKIE)
-        .and_then(|h| h.to_str().ok())
-        .and_then(|cookie_str| {
-            cookie_str.split(';').find_map(|pair| {
-                let mut kv = pair.trim().splitn(2, '=');
-                let k = kv.next()?;
-                let v = kv.next()?;
-                if k == "access_token" || k == "token" {
-                    Some(v.to_string())
-                } else {
-                    None
-                }
-            })
-        });
 
+    let access_token = extract_cookie_value(req.headers(), &["access_token", "token"]);
     let secret = crate::pkg::auth::jwt::get_jwt_secret();
 
-    let is_valid = match token {
+    let is_valid = match access_token {
         Some(t) => crate::pkg::auth::jwt::verify_access_token(&t, &secret).is_ok(),
         None => false,
     };
 
-    if !is_valid {
-        let path = req.uri().path();
-        let redirect_url = if path != "/" {
-            format!("/login?return_to={}", path)
-        } else {
-            "/login".to_string()
-        };
-        return axum::response::Redirect::to(&redirect_url).into_response();
+    if is_valid {
+        return next.run(req).await;
     }
 
-    next.run(req).await
+    // Attempt seamless server-side session refresh if refresh_token cookie is present
+    if let Some(refresh_token) = extract_cookie_value(req.headers(), &["refresh_token"]) {
+        let ua = req
+            .headers()
+            .get(axum::http::header::USER_AGENT)
+            .and_then(|v| v.to_str().ok())
+            .map(ToString::to_string);
+        let ip = req
+            .headers()
+            .get("x-forwarded-for")
+            .or_else(|| req.headers().get("x-real-ip"))
+            .and_then(|v| v.to_str().ok())
+            .map(ToString::to_string);
+
+        if let Ok(auth_res) = ctx
+            .auth_service
+            .refresh(&refresh_token, ua.as_deref(), ip.as_deref())
+            .await
+        {
+            if let Ok(auth_header) = axum::http::HeaderValue::from_str(&format!(
+                "Bearer {}",
+                auth_res.tokens.access_token
+            )) {
+                req.headers_mut()
+                    .insert(axum::http::header::AUTHORIZATION, auth_header);
+            }
+
+            let mut resp = next.run(req).await;
+            let access_cookie = create_access_cookie(&auth_res.tokens.access_token, false);
+            let refresh_cookie = create_refresh_cookie(&auth_res.tokens.refresh_token, false);
+            if let Ok(v) = axum::http::HeaderValue::from_str(&access_cookie.to_string()) {
+                resp.headers_mut().append(axum::http::header::SET_COOKIE, v);
+            }
+            if let Ok(v) = axum::http::HeaderValue::from_str(&refresh_cookie.to_string()) {
+                resp.headers_mut().append(axum::http::header::SET_COOKIE, v);
+            }
+            return resp;
+        }
+    }
+
+    let path = req.uri().path();
+    let redirect_url = if path != "/" {
+        format!("/login?return_to={}", path)
+    } else {
+        "/login".to_string()
+    };
+    axum::response::Redirect::to(&redirect_url).into_response()
 }
 
 pub fn web_router(ctx: WebContext) -> Router {
@@ -361,7 +423,10 @@ pub fn web_router(ctx: WebContext) -> Router {
         .route("/secrets", get(secrets_view))
         .route("/users", get(users_view))
         .route("/mcp-access", get(mcp_access_view))
-        .layer(axum::middleware::from_fn(web_auth_middleware));
+        .layer(axum::middleware::from_fn_with_state(
+            ctx.clone(),
+            web_auth_middleware,
+        ));
 
     let public = Router::new().route("/login", get(login_view));
 

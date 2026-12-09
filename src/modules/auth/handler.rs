@@ -24,7 +24,7 @@ use crate::{
 const ACCESS_COOKIE_NAME: &str = "access_token";
 const REFRESH_COOKIE_NAME: &str = "refresh_token";
 
-fn create_access_cookie(token: &str, secure: bool) -> Cookie<'static> {
+pub fn create_access_cookie(token: &str, secure: bool) -> Cookie<'static> {
     Cookie::build((ACCESS_COOKIE_NAME, token.to_string()))
         .path("/")
         .http_only(true)
@@ -34,7 +34,7 @@ fn create_access_cookie(token: &str, secure: bool) -> Cookie<'static> {
         .build()
 }
 
-fn clear_access_cookie() -> Cookie<'static> {
+pub fn clear_access_cookie() -> Cookie<'static> {
     Cookie::build((ACCESS_COOKIE_NAME, ""))
         .path("/")
         .http_only(true)
@@ -43,9 +43,9 @@ fn clear_access_cookie() -> Cookie<'static> {
         .build()
 }
 
-fn create_refresh_cookie(token: &str, secure: bool) -> Cookie<'static> {
+pub fn create_refresh_cookie(token: &str, secure: bool) -> Cookie<'static> {
     Cookie::build((REFRESH_COOKIE_NAME, token.to_string()))
-        .path("/api/v1/auth")
+        .path("/")
         .http_only(true)
         .secure(secure)
         .same_site(SameSite::Lax)
@@ -53,7 +53,16 @@ fn create_refresh_cookie(token: &str, secure: bool) -> Cookie<'static> {
         .build()
 }
 
-fn clear_refresh_cookie() -> Cookie<'static> {
+pub fn clear_refresh_cookie() -> Cookie<'static> {
+    Cookie::build((REFRESH_COOKIE_NAME, ""))
+        .path("/")
+        .http_only(true)
+        .same_site(SameSite::Lax)
+        .max_age(time::Duration::seconds(0))
+        .build()
+}
+
+fn clear_legacy_refresh_cookie() -> Cookie<'static> {
     Cookie::build((REFRESH_COOKIE_NAME, ""))
         .path("/api/v1/auth")
         .http_only(true)
@@ -106,7 +115,10 @@ pub async fn login_handler(
 
     let refresh_cookie = create_refresh_cookie(&auth_res.tokens.refresh_token, false);
     let access_cookie = create_access_cookie(&auth_res.tokens.access_token, false);
-    let updated_jar = jar.add(refresh_cookie).add(access_cookie);
+    let updated_jar = jar
+        .add(clear_legacy_refresh_cookie())
+        .add(refresh_cookie)
+        .add(access_cookie);
 
     let (status, body) = BaseResponse::success(auth_res, "Login successful");
     Ok((status, updated_jar, body))
@@ -116,10 +128,10 @@ pub async fn refresh_handler(
     State(service): State<Arc<AuthService>>,
     jar: CookieJar,
     headers: HeaderMap,
-    axum::extract::Json(body): axum::extract::Json<RefreshTokenRequest>,
+    body: Option<axum::extract::Json<RefreshTokenRequest>>,
 ) -> Result<impl IntoResponse, AppError> {
     let token = body
-        .refresh_token
+        .and_then(|b| b.refresh_token.clone())
         .or_else(|| jar.get(REFRESH_COOKIE_NAME).map(|c| c.value().to_string()))
         .ok_or_else(AppError::refresh_token_required)?;
 
@@ -130,7 +142,10 @@ pub async fn refresh_handler(
 
     let refresh_cookie = create_refresh_cookie(&auth_res.tokens.refresh_token, false);
     let access_cookie = create_access_cookie(&auth_res.tokens.access_token, false);
-    let updated_jar = jar.add(refresh_cookie).add(access_cookie);
+    let updated_jar = jar
+        .add(clear_legacy_refresh_cookie())
+        .add(refresh_cookie)
+        .add(access_cookie);
 
     let (status, resp) = BaseResponse::success(auth_res, "Token refreshed successfully");
     Ok((status, updated_jar, resp))
@@ -149,7 +164,10 @@ pub async fn logout_handler(
         let _ = service.logout(&token).await;
     }
 
-    let updated_jar = jar.add(clear_refresh_cookie()).add(clear_access_cookie());
+    let updated_jar = jar
+        .add(clear_legacy_refresh_cookie())
+        .add(clear_refresh_cookie())
+        .add(clear_access_cookie());
     let (status, resp) = BaseResponse::ok_msg("Logout successful");
     Ok((status, updated_jar, resp))
 }
@@ -160,7 +178,10 @@ pub async fn logout_all_handler(
     jar: CookieJar,
 ) -> Result<impl IntoResponse, AppError> {
     service.logout_all(auth_user.id).await?;
-    let updated_jar = jar.add(clear_refresh_cookie()).add(clear_access_cookie());
+    let updated_jar = jar
+        .add(clear_legacy_refresh_cookie())
+        .add(clear_refresh_cookie())
+        .add(clear_access_cookie());
     let (status, resp) = BaseResponse::ok_msg("Logged out from all devices successfully");
     Ok((status, updated_jar, resp))
 }
@@ -172,7 +193,10 @@ pub async fn change_password_handler(
     ValidatedJson(req): ValidatedJson<ChangePasswordRequest>,
 ) -> Result<impl IntoResponse, AppError> {
     service.change_password(auth_user.id, req).await?;
-    let updated_jar = jar.add(clear_refresh_cookie()).add(clear_access_cookie());
+    let updated_jar = jar
+        .add(clear_legacy_refresh_cookie())
+        .add(clear_refresh_cookie())
+        .add(clear_access_cookie());
     let (status, resp) =
         BaseResponse::ok_msg("Password updated successfully. Please log in again.");
     Ok((status, updated_jar, resp))

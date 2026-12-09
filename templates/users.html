@@ -8,20 +8,36 @@
     newUserModal: false,
     projectMemberModal: false,
     serviceMemberModal: false,
-    newUser: { name: '', email: '', password: '', role: 'developer', phone: '' },
+    newUser: { name: '', email: '', password: '', role: 'developer' },
     projectMember: { project_id: '', user_id: '', role: 'maintainer' },
     serviceMember: { project_id: '', service_id: '', user_id: '', role: 'developer', can_deploy_staging_only: false },
     errorMessage: '',
     async submitNewUser() {
         this.errorMessage = '';
         try {
+            const payload = {
+                name: this.newUser.name.trim(),
+                email: this.newUser.email.trim(),
+                password: this.newUser.password,
+                role: this.newUser.role
+            };
             const res = await fetch('/api/v1/users', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(this.newUser)
+                body: JSON.stringify(payload)
             });
             const data = await res.json();
-            if (!res.ok) throw new Error(data.message || 'Failed to create user');
+            if (!res.ok) {
+                let msg = data.message || 'Failed to create user';
+                if (data.errors && typeof data.errors === 'object') {
+                    const details = Object.values(data.errors)
+                        .flat()
+                        .map(e => e && e.message)
+                        .filter(Boolean);
+                    if (details.length > 0) msg = details.join(', ');
+                }
+                throw new Error(msg);
+            }
             window.location.reload();
         } catch (err) {
             this.errorMessage = err.message;

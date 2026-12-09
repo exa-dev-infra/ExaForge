@@ -233,8 +233,9 @@
     </div>
 
     <!-- Modal: Create New User -->
-    <div x-show="newUserModal" x-cloak
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+    <template x-teleport="body">
+        <div x-show="newUserModal" x-cloak
+            class="fixed inset-0 z-[100] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
         <div class="bg-[#161b22] border border-[#30363d] w-full max-w-md rounded-xl p-6 shadow-2xl space-y-4"
             @click.away="newUserModal = false">
             <h3 class="text-lg font-bold text-white">Create New User</h3>
@@ -279,11 +280,13 @@
                 </div>
             </form>
         </div>
-    </div>
+        </div>
+    </template>
 
     <!-- Modal: Assign Project Role -->
-    <div x-show="projectMemberModal" x-cloak
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+    <template x-teleport="body">
+        <div x-show="projectMemberModal" x-cloak
+            class="fixed inset-0 z-[100] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
         <div class="bg-[#161b22] border border-[#30363d] w-full max-w-md rounded-xl p-6 shadow-2xl space-y-4"
             @click.away="projectMemberModal = false">
             <h3 class="text-lg font-bold text-white">Assign Project Membership</h3>
@@ -331,7 +334,8 @@
                 </div>
             </form>
         </div>
-    </div>
+        </div>
+    </template>
 </div>
 {% endblock %}
 

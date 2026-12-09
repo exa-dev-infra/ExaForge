@@ -249,9 +249,10 @@
     </div>
 
     <!-- Create Token Modal -->
-    <div x-show="createModal" x-cloak
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
-        @keydown.escape.window="closeAndReload()">
+    <template x-teleport="body">
+        <div x-show="createModal" x-cloak
+            class="fixed inset-0 z-[100] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+            @keydown.escape.window="closeAndReload()">
         <div class="bg-[#161b22] border border-[#30363d] rounded-xl max-w-lg w-full p-6 shadow-2xl space-y-5"
             @click.away="closeAndReload()">
             <div class="flex items-center justify-between border-b border-[#21262d] pb-3">
@@ -346,6 +347,7 @@
                 </div>
             </template>
         </div>
-    </div>
+        </div>
+    </template>
 </div>
 {% endblock %}

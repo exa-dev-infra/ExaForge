@@ -104,8 +104,9 @@
     </div>
 
     <!-- Modal: Register Agent -->
-    <div x-show="newAgentModal" x-cloak
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+    <template x-teleport="body">
+        <div x-show="newAgentModal" x-cloak
+            class="fixed inset-0 z-[100] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
         <div class="bg-[#161b22] border border-[#30363d] w-full max-w-lg rounded-xl p-6 shadow-2xl space-y-4"
             @click.away="if (!registeredToken) newAgentModal = false">
             <h3 class="text-lg font-bold text-white">Register Worker Agent</h3>
@@ -171,6 +172,7 @@
                 </div>
             </template>
         </div>
-    </div>
+        </div>
+    </template>
 </div>
 {% endblock %}

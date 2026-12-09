@@ -384,8 +384,9 @@
     </div>
 
     <!-- Modal: Create Project -->
-    <div x-show="newProjectModal" x-cloak
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+    <template x-teleport="body">
+        <div x-show="newProjectModal" x-cloak
+            class="fixed inset-0 z-[100] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
         <div class="bg-[#161b22] border border-[#30363d] w-full max-w-md rounded-xl p-6 shadow-2xl space-y-4"
             @click.away="newProjectModal = false">
             <div class="flex items-center justify-between border-b border-[#21262d] pb-3">
@@ -446,11 +447,13 @@
                 </div>
             </form>
         </div>
-    </div>
+        </div>
+    </template>
 
     <!-- Modal: Add Service -->
-    <div x-show="newServiceModal" x-cloak
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+    <template x-teleport="body">
+        <div x-show="newServiceModal" x-cloak
+            class="fixed inset-0 z-[100] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
         <div class="bg-[#161b22] border border-[#30363d] w-full max-w-lg rounded-xl p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto"
             @click.away="newServiceModal = false">
             <div class="flex items-center justify-between border-b border-[#21262d] pb-3">
@@ -560,11 +563,13 @@
                 </div>
             </form>
         </div>
-    </div>
+        </div>
+    </template>
 
     <!-- Modal: Service Webhook Integration -->
-    <div x-show="serviceWebhookModal" x-cloak
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+    <template x-teleport="body">
+        <div x-show="serviceWebhookModal" x-cloak
+            class="fixed inset-0 z-[100] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
         <div class="bg-[#161b22] border border-[#30363d] w-full max-w-lg rounded-xl p-6 shadow-2xl space-y-4"
             @click.away="serviceWebhookModal = false">
             <div class="flex items-center justify-between border-b border-[#21262d] pb-3">
@@ -626,11 +631,13 @@
                 </button>
             </div>
         </div>
-    </div>
+        </div>
+    </template>
 
     <!-- Modal: Service Execution Runs History -->
-    <div x-show="serviceHistoryModal" x-cloak
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+    <template x-teleport="body">
+        <div x-show="serviceHistoryModal" x-cloak
+            class="fixed inset-0 z-[100] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
         <div class="bg-[#12161f] border border-[#1e2430] w-full max-w-3xl rounded-xl shadow-2xl flex flex-col max-h-[85vh] overflow-hidden"
             @click.away="serviceHistoryModal = false">
             <!-- Modal Header -->
@@ -733,6 +740,7 @@
                 </button>
             </div>
         </div>
-    </div>
+        </div>
+    </template>
 </div>
 {% endblock %}

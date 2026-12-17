@@ -15,6 +15,8 @@ pub struct GenericWebhookPayload {
     pub git_ref: Option<String>,
     pub before: Option<String>,
     pub after: Option<String>,
+    #[serde(default)]
+    pub deleted: Option<bool>,
     pub repository: Option<WebhookRepositoryInfo>,
     pub commits: Option<Vec<WebhookCommitInfo>>,
     pub head_commit: Option<WebhookCommitInfo>,

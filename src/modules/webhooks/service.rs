@@ -15,6 +15,45 @@ use crate::{
 };
 use super::dto::{ExaVaultWebhookPayload, ExaVaultWebhookQuery, ExaVaultWebhookResult, GenericWebhookPayload};
 
+const ZERO_SHA: &str = "0000000000000000000000000000000000000000";
+
+/// Returns true if a commit message contains a standard CI skip directive (case-insensitive).
+pub fn has_skip_ci_marker(message: &str) -> bool {
+    let lower = message.to_ascii_lowercase();
+    [
+        "[skip ci]",
+        "[ci skip]",
+        "[no ci]",
+        "[skip exaforge]",
+        "[exaforge skip]",
+        "[skip actions]",
+        "[actions skip]",
+    ]
+    .iter()
+    .any(|marker| lower.contains(marker))
+}
+
+/// Evaluates whether an incoming Git webhook payload should be ignored without triggering pipelines.
+pub fn should_skip_webhook_payload(payload: &GenericWebhookPayload) -> Option<&'static str> {
+    if payload.deleted == Some(true) || payload.after.as_deref() == Some(ZERO_SHA) {
+        return Some("branch_or_tag_deleted");
+    }
+
+    if let Some(msg) = payload.head_commit.as_ref().and_then(|c| c.message.as_deref()) {
+        if has_skip_ci_marker(msg) {
+            return Some("skip_ci_marker");
+        }
+    } else if let Some(commits) = &payload.commits {
+        if let Some(msg) = commits.last().and_then(|c| c.message.as_deref()) {
+            if has_skip_ci_marker(msg) {
+                return Some("skip_ci_marker");
+            }
+        }
+    }
+
+    None
+}
+
 #[derive(Clone)]
 pub struct WebhookService {
     project_service: Arc<ProjectService>,
@@ -46,6 +85,20 @@ impl WebhookService {
         signature_header: Option<&str>,
         payload: GenericWebhookPayload,
     ) -> Result<Vec<PipelineRecord>, AppError> {
+        if let Some(reason) = should_skip_webhook_payload(&payload) {
+            let git_ref = payload.git_ref.as_deref().unwrap_or("unknown");
+            let commit_sha = payload.after.as_deref()
+                .or_else(|| payload.head_commit.as_ref().map(|c| c.id.as_str()))
+                .unwrap_or("HEAD");
+            info!(
+                reason = %reason,
+                git_ref = %git_ref,
+                commit_sha = %commit_sha,
+                "Skipping Git webhook event without triggering pipelines"
+            );
+            return Ok(Vec::new());
+        }
+
         let all_services = self.project_service.list_all_services().await?;
         let mut triggered_pipelines = Vec::new();
 
@@ -292,5 +345,118 @@ impl WebhookService {
             synced_projects,
             total_keys_updated: total_keys,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::modules::webhooks::dto::WebhookCommitInfo;
+
+    fn base_payload() -> GenericWebhookPayload {
+        GenericWebhookPayload {
+            git_ref: Some("refs/heads/main".to_string()),
+            before: Some("1111111111111111111111111111111111111111".to_string()),
+            after: Some("2222222222222222222222222222222222222222".to_string()),
+            deleted: None,
+            repository: None,
+            commits: None,
+            head_commit: None,
+            action: None,
+            release: None,
+        }
+    }
+
+    #[test]
+    fn test_has_skip_ci_marker_variants() {
+        assert!(has_skip_ci_marker("chore(release): 1.0.0 [skip ci]\n\nNotes"));
+        assert!(has_skip_ci_marker("docs: update README [CI SKIP]"));
+        assert!(has_skip_ci_marker("chore: sync [no ci]"));
+        assert!(has_skip_ci_marker("chore: tweak [skip exaforge]"));
+        assert!(has_skip_ci_marker("chore: tweak [exaforge skip]"));
+        assert!(has_skip_ci_marker("chore: tweak [skip actions]"));
+        assert!(has_skip_ci_marker("chore: tweak [actions skip]"));
+        assert!(!has_skip_ci_marker("feat(ci): add semantic-release versioning"));
+    }
+
+    #[test]
+    fn test_should_skip_release_push_and_tag_with_skip_ci() {
+        let mut main_push = base_payload();
+        main_push.head_commit = Some(WebhookCommitInfo {
+            id: "abc1234".to_string(),
+            message: Some("chore(release): 1.0.0 [skip ci]\n\n# 1.0.0".to_string()),
+            added: None,
+            removed: None,
+            modified: None,
+        });
+        assert_eq!(should_skip_webhook_payload(&main_push), Some("skip_ci_marker"));
+
+        let mut tag_push = base_payload();
+        tag_push.git_ref = Some("refs/tags/v1.0.0".to_string());
+        tag_push.head_commit = Some(WebhookCommitInfo {
+            id: "abc1234".to_string(),
+            message: Some("chore(release): 1.0.0 [skip ci]".to_string()),
+            added: None,
+            removed: None,
+            modified: None,
+        });
+        assert_eq!(should_skip_webhook_payload(&tag_push), Some("skip_ci_marker"));
+    }
+
+    #[test]
+    fn test_should_skip_when_head_commit_missing_and_last_commit_has_ci_skip() {
+        let mut payload = base_payload();
+        payload.commits = Some(vec![
+            WebhookCommitInfo {
+                id: "111".to_string(),
+                message: Some("feat: normal commit".to_string()),
+                added: None,
+                removed: None,
+                modified: None,
+            },
+            WebhookCommitInfo {
+                id: "222".to_string(),
+                message: Some("chore: automated sync [ci skip]".to_string()),
+                added: None,
+                removed: None,
+                modified: None,
+            },
+        ]);
+        assert_eq!(should_skip_webhook_payload(&payload), Some("skip_ci_marker"));
+    }
+
+    #[test]
+    fn test_should_skip_branch_or_tag_deletion() {
+        let mut deleted_flag = base_payload();
+        deleted_flag.deleted = Some(true);
+        assert_eq!(should_skip_webhook_payload(&deleted_flag), Some("branch_or_tag_deleted"));
+
+        let mut zero_sha = base_payload();
+        zero_sha.after = Some(ZERO_SHA.to_string());
+        assert_eq!(should_skip_webhook_payload(&zero_sha), Some("branch_or_tag_deleted"));
+    }
+
+    #[test]
+    fn test_should_not_skip_normal_feature_or_tag_push() {
+        let mut feature_push = base_payload();
+        feature_push.head_commit = Some(WebhookCommitInfo {
+            id: "def5678".to_string(),
+            message: Some("feat(webhooks): skip [skip-less] commits".to_string()),
+            added: None,
+            removed: None,
+            modified: None,
+        });
+        assert_eq!(should_skip_webhook_payload(&feature_push), None);
+
+        let mut normal_tag = base_payload();
+        normal_tag.git_ref = Some("refs/tags/v1.0.0".to_string());
+        normal_tag.head_commit = Some(WebhookCommitInfo {
+            id: "def5678".to_string(),
+            message: Some("chore: release v1.0.0".to_string()),
+            added: None,
+            removed: None,
+            modified: None,
+        });
+        assert_eq!(should_skip_webhook_payload(&normal_tag), None);
     }
 }
